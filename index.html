@@ -52,6 +52,10 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 </header>
 
 <main class="max-w-6xl mx-auto px-4 py-6 pb-28">
+  <div id="guestBanner" class="hidden mb-4 p-3 rounded-xl bg-indigo-50 text-indigo-800 text-sm">
+    Guest preview · Only fictional profiles are visible. <button id="guestUpgrade" class="font-semibold underline">Create an account</button>
+    <button id="guestSignOut" class="ml-2 underline">Exit guest mode</button>
+  </div>
   <div class="flex flex-wrap items-end justify-between gap-3 mb-5">
     <div><h1 class="text-2xl font-bold">Find your teammates</h1><p id="resultInfo" class="text-sm text-slate-500"></p></div>
     <div class="flex items-center gap-4">
@@ -213,6 +217,7 @@ function matches(s){
 }
 const requestBetween=(a,b)=>teamRequests.find(r=>(r.fromId===a&&r.toId===b)||(r.fromId===b&&r.toId===a));
 function actionButton(s){
+  if(authStatus.guest)return '<p class="text-sm text-slate-500">Create an account to send requests.</p>';
   const r=requestBetween(currentUserId,s.id),b='w-full py-2.5 rounded-xl font-medium text-sm transition ';
   if(!r||r.status==='declined')return `<button data-send="${s.id}" class="${b}bg-indigo-600 hover:bg-indigo-700 text-white"><i class="fa-solid fa-paper-plane mr-1"></i> Send Team Request</button>`;
   if(r.status==='pending'&&r.fromId===currentUserId)return `<button disabled class="${b}bg-amber-100 text-amber-700 cursor-not-allowed"><i class="fa-regular fa-clock mr-1"></i> Pending</button>`;
@@ -306,7 +311,7 @@ function setupSkills(id,initial){
 const seenHTML=()=>"";
 const rpc=async(name,args={})=>{if(!client)throw Error('Configure Supabase in config.js');const {data,error}=await client.rpc(name,args);if(error)throw Error(error.message);return data};
 const fail=e=>toast('Error: '+(e.message||e));
-let session=null, refreshVersion=0;
+let session=null, refreshVersion=0, authStatus={guest:false,umEmailVerified:false};
 /* First-use guide. Completion is stored per signed-in user on this browser. */
 const guideSteps=[
  {target:'#profileBtn',title:'Your profile',text:'Open your profile to edit your skills, availability and contact sharing. Manage enrollment claims and request history here too.'},
@@ -387,28 +392,76 @@ async function refreshData(){
  currentUserId=session.user.id;
  refreshFilterOptions();renderFilters();renderGrid();
 }
+function authForm(mode='signin',upgrading=false,message=''){
+ const create=mode==='create',redirect=location.origin+location.pathname;
+ $('#modalClose').classList.toggle('hidden',!upgrading);
+ showModal(create?(upgrading?'Save your guest account':'Create a GroupUp account'):'Sign in to GroupUp',`
+ <form id="loginForm" class="space-y-3">
+ <p class="text-sm text-slate-600">${create?'Use your UM Siswa email for automatic email verification after confirmation.':'Sign in to find your teammates.'}</p>
+ ${create&&!upgrading?`<label class="block">Full name<input id="loginName" required maxlength="100" class="${INP}" autocomplete="name"></label>`:''}
+ <label class="block">Email<input id="loginEmail" type="email" required class="${INP}" autocomplete="email"></label>
+ ${upgrading?'':`<label class="block">Password<input id="loginPassword" type="password" required minlength="8" class="${INP}" autocomplete="${create?'new-password':'current-password'}"></label>`}
+ <p id="authError" role="status" class="text-sm text-rose-600">${esc(message)}</p>
+ <button class="w-full py-2 rounded-lg bg-indigo-600 text-white">${create?'Create account':'Sign in'}</button>
+ </form>
+ <button id="googleAuth" class="mt-3 w-full py-2 rounded-lg border">Continue with Google</button>
+ ${upgrading?'':`<button id="guestAuth" class="mt-3 w-full py-2 rounded-lg border">Continue as guest</button>`}
+ <button id="switchAuth" class="mt-3 w-full text-sm text-indigo-700">${create?(upgrading?'Back to profile':'Already have an account? Sign in'):'New here? Create account'}</button>`);
+ const run=async action=>{
+  const errorBox=$('#authError');
+  try{if(!client)throw Error('Supabase is not configured.');errorBox.textContent='';await action()}
+  catch(e){errorBox.textContent=e.message||String(e)}
+ };
+ $('#loginForm').onsubmit=e=>{e.preventDefault();run(async()=>{
+  const email=$('#loginEmail').value.trim(),password=upgrading?'':$('#loginPassword').value;
+  let result;
+  if(create&&upgrading)result=await client.auth.updateUser({email},{emailRedirectTo:redirect+'?finishAccount=1'});
+  else if(create)result=await client.auth.signUp({email,password,options:{emailRedirectTo:redirect,data:{name:$('#loginName').value.trim()}}});
+  else result=await client.auth.signInWithPassword({email,password});
+  if(result.error)throw result.error;
+  if(create)$('#authError').textContent='Check your email to confirm your account, then return to GroupUp.';
+ })};
+ $('#googleAuth').onclick=()=>run(async()=>{
+  const options={redirectTo:redirect,queryParams:{hd:'siswa.um.edu.my'}};
+  const {error}=upgrading?await client.auth.linkIdentity({provider:'google',options}):await client.auth.signInWithOAuth({provider:'google',options});
+  if(error)throw error;
+ });
+ if(!upgrading)$('#guestAuth').onclick=()=>run(async()=>{
+  const {error}=await client.auth.signInAnonymously();if(error)throw error;
+ });
+ $('#switchAuth').onclick=()=>upgrading?openProfile():authForm(create?'signin':'create');
+}
 function loginScreen(message=''){
  document.querySelector('main').classList.add('hidden');$('#fab').classList.add('hidden');
- $('#modalClose').classList.add('hidden');
- showModal('Sign in to GroupUp',`<form id="loginForm" class="space-y-3">
- <p class="text-sm text-slate-600">Use your Supabase account to continue.</p>
- <label class="block">Email<input id="loginEmail" type="email" required class="${INP}" autocomplete="username"></label>
- <label class="block">Password<input id="loginPassword" type="password" required class="${INP}" autocomplete="current-password"></label>
- <p id="authError" class="text-sm text-rose-600">${esc(message)}</p>
- <button class="w-full py-2 rounded-lg bg-indigo-600 text-white">Sign in</button></form>`);
- $('#loginForm').onsubmit=async e=>{e.preventDefault();try{
- if(!client)throw Error('Set the project URL and publishable key in config.js.');
- const {error}=await client.auth.signInWithPassword({email:$('#loginEmail').value,password:$('#loginPassword').value});if(error)throw error;
- }catch(e){$('#authError').textContent=e.message}};
+ authForm('signin',false,message);
+}
+function finishGuestAccount(){
+ showModal('Set your password',`<form id="finishAccountForm" class="space-y-3">
+ <p class="text-sm text-slate-600">Your email is linked. Set a password to sign in again.</p>
+ <label class="block">New password<input id="finishPassword" type="password" minlength="8" required autocomplete="new-password" class="${INP}"></label>
+ <p id="finishError" role="status" class="text-sm text-rose-600"></p>
+ <button class="w-full py-2 bg-indigo-600 text-white rounded-lg">Save password</button></form>`);
+ $('#finishAccountForm').onsubmit=async e=>{e.preventDefault();try{
+  const {error}=await client.auth.updateUser({password:$('#finishPassword').value});if(error)throw error;
+  const url=new URL(location.href);url.searchParams.delete('finishAccount');history.replaceState(null,'',url);
+  closeModal();toast('Account ready');
+ }catch(e){$('#finishError').textContent=e.message}};
 }
 async function applySession(s){
  if(guideIndex>=0&&guideOwner!==s?.user.id)endGuide(false);
- session=s;refreshVersion++;students=[];teamRequests=[];notifications=[];currentUserId=s?.user.id||null;
+ session=s;refreshVersion++;students=[];teamRequests=[];notifications=[];authStatus={guest:false,umEmailVerified:false};currentUserId=s?.user.id||null;
  if(!s){loginScreen();return}
  $('#modalClose').classList.remove('hidden');$('#modal').classList.add('hidden');$('#modal').classList.remove('flex');
  document.querySelector('main').classList.remove('hidden');$('#fab').classList.remove('hidden');
  $('#grid').innerHTML='';$('#resultInfo').textContent='Loading…';
- try{await refreshData();if(session===s&&me()&&!guideCompleted(s.user.id))startGuide()}catch(e){$('#resultInfo').textContent='Backend error. Refresh to retry.';fail(e)}
+ try{
+  const status=await rpc('student_auth_status');if(session!==s)return;authStatus=status;
+  await rpc('verify_my_claims');if(session!==s)return;
+  $('#guestBanner').classList.toggle('hidden',!authStatus.guest);
+  await refreshData();
+  if(session===s&&!authStatus.guest&&new URLSearchParams(location.search).get('finishAccount')==='1'){finishGuestAccount();return}
+  if(session===s&&me()&&!guideCompleted(s.user.id))startGuide()
+ }catch(e){$('#resultInfo').textContent='Backend error. Refresh to retry.';fail(e)}
 }
 function openSendModal(id){
  const t=byId(id);if(!t)return;
@@ -466,7 +519,7 @@ function openHistory(){
 async function manageCourses(){
  try{
  const catalog=await rpc('offering_catalog'),u=me();
- showModal('Enrollment claims',`<p class="text-sm text-slate-600 mb-3">Claims require administrator verification before invitations can be sent.</p>
+ showModal('Enrollment claims',`<p class="text-sm text-slate-600 mb-3">${authStatus.umEmailVerified?'Your UM email is verified. Course claims are self-declared and automatically approved for this prototype.':'Confirm a UM Siswa email for automatic prototype approval. Other accounts require administrator verification.'}</p>
  <div class="space-y-2">${u.courses.map(c=>`<div class="p-2 border rounded-lg text-sm">${esc(c.courseCode)} · Occ ${esc(c.occurrence)} · ${c.verified?'Verified':'Unverified'}
  ${c.verified?'':`<button data-withdraw="${esc(c.offeringId+'|'+c.occurrence)}" class="text-rose-600 ml-2">Withdraw</button>`}</div>`).join('')}</div>
  <label class="block mt-4 text-sm">Course offering<select id="claimOffering" class="${INP}">${catalog.map(c=>opt(c.offeringId,c.courseCode+' · '+c.session+' Sem '+c.semester)).join('')}</select></label>
@@ -487,13 +540,20 @@ async function manageCourses(){
 }
 async function openProfile(){
  try{
+ if(authStatus.guest){
+  showModal('Guest profile',`<p class="text-sm text-slate-600">You are viewing a fictional preview. Create an account to save your access and join team requests.</p>
+   <button id="profileUpgrade" class="mt-4 w-full py-2 bg-indigo-600 text-white rounded-lg">Create account</button>
+   <button id="profileGuestExit" class="mt-3 w-full py-2 border rounded-lg">Exit guest mode</button>`);
+  $('#profileUpgrade').onclick=()=>authForm('create',true);
+  $('#profileGuestExit').onclick=exitGuest;return;
+ }
  const u=me();if(!u)return;
  const p=await rpc('my_profile');
  const field=(id,label,value,type='text')=>`<label class="block ${LBL}">${label}<input id="${id}" type="${type}" class="${INP}" value="${esc(value)}"></label>`;
  const toggle=(id,label,on)=>`<label class="flex items-center justify-between p-2 border rounded-lg text-sm">${label}<input id="${id}" type="checkbox" class="accent-indigo-600" ${on?'checked':''}></label>`;
  showModal('My Profile',`<div class="space-y-3">
  ${field('pName','Full name',u.name)}${field('pYS','Year & semester',u.yearSem)}${field('pPhoto','Profile picture URL',u.photo===avatar?'':u.photo,'url')}
- <p class="text-xs text-slate-500">Course enrollments are verified by an administrator.</p>
+ <p class="text-xs text-slate-500">${authStatus.umEmailVerified?'UM email verified · course claims are self-declared.':'Course claims require admin approval unless you confirm a UM Siswa email.'}</p>
  <div>${pills(u.courses.map(c=>c.courseCode+' · Occ '+c.occurrence+(c.verified?' ✓':'')),'bg-slate-100')}</div>
  ${field('pGender','Gender (optional)',p.gender)}${toggle('pShowGender','Show gender in directory',u.showGender)}
  ${field('pRace','Race (optional)',p.race)}${toggle('pShowRace','Show race in directory',u.showRace)}
@@ -519,6 +579,9 @@ async function openProfile(){
  }catch(e){fail(e)}
 }
 $('#profileBtn').onclick=openProfile;$('#notifBtn').onclick=openNotifications;
+async function exitGuest(){const {error}=await client.auth.signOut();if(error)fail(error)}
+$('#guestUpgrade').onclick=()=>authForm('create',true);
+$('#guestSignOut').onclick=exitGuest;
 try{
  const cfg=window.GROUPUP_CONFIG;
  if(!cfg?.url||!cfg?.key||!window.supabase)throw Error('Set the Supabase URL and publishable key in config.js.');

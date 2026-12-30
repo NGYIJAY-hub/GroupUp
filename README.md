@@ -21,11 +21,21 @@ Obtain the demo password from the project administrator. Keep passwords and serv
 
 2. Copy .env.example to .env. Fill in the project URL, publishable (or legacy anon) key, legacy service-role key and a strong demo password. Keep .env private. The service-role key is only used by the local admin script. Never put it in config.js, Pages variables or Git.
 3. Run `npm run demo`. This creates confirmed fictional Auth accounts a@groupup.example.com, b@groupup.example.com and c@groupup.example.com. Existing accounts are preserved, including passwords.
-4. In the Supabase SQL Editor run the contents of scripts/seed-demo.sql as an administrator. A and B get WIA2006 / OCC 01, C gets OCC 02. This is simulated academic verification. Real deployment needs an institutional verification process. Students can submit unverified claims; only an administrator can verify them.
+4. In the Supabase SQL Editor run the contents of scripts/seed-demo.sql as an administrator. A and B get WIA2006 / OCC 01, C gets OCC 02. This is simulated academic verification.
 5. Copy the URL and publishable/anon key into config.js. Enable email/password Auth in the project if disabled.
 6. Optionally run `npm run demo:profiles` to populate the three fictional accounts with sample skills, needs and availability. This overwrites those demo profiles' listed fields. It requires the demo password and publishable key in .env and uses ordinary signed-in profile updates.
 
 For six additional fictional directory entries, run `scripts/seed-directory.sql` in the Supabase SQL Editor as an administrator. These passwordless fixtures cannot sign in or respond to invitations. Their WIA2006 enrollments are simulated for the prototype. Use the A/B/C accounts for interactive testing. Re-running the seed avoids duplicate entries.
+
+## Guest and UM account setup
+
+1. Apply all migrations with `supabase db push` before deploying the frontend.
+2. In the hosted Supabase project, enable anonymous sign-ins and manual identity linking under Authentication → Providers. Keep email confirmation enabled. Configure rate limits and abuse protection before public use.
+3. For Google, create a Google OAuth web client in Google Cloud. Use the callback URL shown in Supabase's Google provider settings as an authorized redirect URI. Enter the client ID and secret in the Supabase Google provider settings. Keep the secret out of Git and frontend code.
+4. Under Authentication → URL Configuration, set the site URL to `https://groupup-wia2006.pages.dev` and allow `https://groupup-wia2006.pages.dev/**` and `http://localhost:8000/**` as redirect URLs. Configure a production SMTP provider for reliable confirmation emails.
+5. Sign in with Google or create an account and confirm the email. A confirmed `@siswa.um.edu.my` address automatically approves the user's self-declared course claims in this prototype. Other addresses require admin approval. Google’s domain hint is only a convenience; the database checks the confirmed Auth email.
+
+Email ownership does not establish actual course enrollment. Automatic approval is a prototype convenience and should be replaced by institutional enrollment verification for production. Guests can browse fictional profiles only, and can upgrade through their profile. Email upgrades send a confirmation link before asking for a password. Google upgrades require manual linking. An address already attached to another account must use the existing account instead.
 
 ## Local app
 

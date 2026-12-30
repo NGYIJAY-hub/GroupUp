@@ -10,10 +10,26 @@ function app(){
  const document={querySelector(s){if(!elements.has(s))elements.set(s,element());return elements.get(s)},querySelectorAll(){return []},addEventListener(){}};
  const storage=new Map();
  const localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
- const context=vm.createContext({document,window:{innerWidth:1024,innerHeight:768},localStorage,setInterval(){},setTimeout(){},clearTimeout(){},console});
+ const context=vm.createContext({document,window:{innerWidth:1024,innerHeight:768},location:{origin:'http://localhost:8000',pathname:'/'},localStorage,setInterval(){},setTimeout(){},clearTimeout(){},console});
  new vm.Script(source).runInContext(context);
  return {run:s=>vm.runInContext(s,context),elements};
 }
+
+test('authentication offers account creation and guest preview',()=>{
+ const a=app();
+ assert.match(a.elements.get('#modalBody').innerHTML,/Continue as guest/);
+ assert.match(a.elements.get('#modalBody').innerHTML,/Continue with Google/);
+ a.run("authForm('create')");
+ assert.match(a.elements.get('#modalBody').innerHTML,/Full name/);
+ a.run("authForm('create',true)");
+ assert.match(a.elements.get('#modalTitle').innerHTML,/Save your guest account/);
+});
+
+test('guest previews cannot send requests',()=>{
+ const a=app();
+ a.run('authStatus={guest:true}');
+ assert.doesNotMatch(a.run("actionButton({id:'b'})"),/data-send/);
+});
 
 test('guide advances, remembers completion per user and can be replayed',()=>{
  const a=app();

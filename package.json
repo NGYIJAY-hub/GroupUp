@@ -5,9 +5,12 @@
   "scripts": {
     "start": "node scripts/serve.mjs",
     "build": "node scripts/build.mjs",
-    "test": "node --test tests/local.test.mjs",
+    "test": "node --test tests/local.test.mjs tests/auth-db.test.mjs",
     "test:hosted": "node --env-file=.env tests/hosted.mjs",
     "demo": "node --env-file=.env scripts/create-demo.mjs",
     "demo:profiles": "node --env-file=.env scripts/seed-profiles.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4"
   }
 }
