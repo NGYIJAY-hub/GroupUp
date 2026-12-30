@@ -6,12 +6,33 @@ const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const source=html.slice(html.lastIndexOf('<script>')+8,html.lastIndexOf('</script>'));
 function app(){
  const elements=new Map();
- const element=()=>({classList:{add(){},remove(){},toggle(){},contains(){return false}},value:'',innerHTML:'',textContent:'',checked:false});
+ const element=()=>({classList:{add(){},remove(){},toggle(){},contains(){return false}},style:{},value:'',innerHTML:'',textContent:'',checked:false,focus(){},scrollIntoView(){},getBoundingClientRect(){return {left:10,top:10,width:40,height:40,bottom:50}}});
  const document={querySelector(s){if(!elements.has(s))elements.set(s,element());return elements.get(s)},querySelectorAll(){return []},addEventListener(){}};
- const context=vm.createContext({document,window:{},setInterval(){},setTimeout(){},clearTimeout(){},console});
+ const storage=new Map();
+ const localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
+ const context=vm.createContext({document,window:{innerWidth:1024,innerHeight:768},localStorage,setInterval(){},setTimeout(){},clearTimeout(){},console});
  new vm.Script(source).runInContext(context);
  return {run:s=>vm.runInContext(s,context),elements};
 }
+
+test('guide advances, remembers completion per user and can be replayed',()=>{
+ const a=app();
+ a.run("session={user:{id:'a'}};startGuide()");
+ assert.equal(a.run('guideIndex'),0);
+ assert.equal(a.elements.get('#guideLayer').hidden,false);
+ a.run("$('#guideNext').onclick()");
+ assert.equal(a.run('guideIndex'),1);
+ a.run("$('#guideBack').onclick()");
+ assert.equal(a.run('guideIndex'),0);
+ a.run("$('#guideSkip').onclick()");
+ assert.equal(a.run("guideCompleted('a')"),true);
+ assert.equal(a.run("guideCompleted('b')"),false);
+ a.run("$('#guideBtn').onclick()");
+ assert.equal(a.run('guideIndex'),0);
+ a.run("for(let i=0;i<guideSteps.length;i++)$('#guideNext').onclick()");
+ assert.equal(a.run('guideIndex'),-1);
+ assert.equal(a.elements.get('#guideLayer').hidden,true);
+});
 test('inline script parses and missing configuration shows sign-in error',()=>{
  const a=app();assert.match(a.elements.get('#modalBody').innerHTML,/Supabase URL/);
 });
