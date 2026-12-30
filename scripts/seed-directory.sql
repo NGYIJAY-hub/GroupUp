@@ -8,12 +8,12 @@ create temporary table demo_directory_seed (
 insert into demo_directory_seed
 select md5('groupup-directory-v1:' || email)::uuid, email, name, have, need, occurrence
 from (values
- ('groupup-seed-01@example.com','Nadia Demo',array['Python','SQL'],array['Figma'],'01'),
- ('groupup-seed-02@example.com','Arjun Demo',array['JavaScript','Git'],array['Testing'],'01'),
- ('groupup-seed-03@example.com','Mei Demo',array['Figma','UML'],array['SQL'],'01'),
- ('groupup-seed-04@example.com','Hafiz Demo',array['Testing','Java'],array['Documentation'],'01'),
- ('groupup-seed-05@example.com','Sara Demo',array['Documentation','UML'],array['Python'],'02'),
- ('groupup-seed-06@example.com','Daniel Demo',array['Java','SQL'],array['Git'],'02')
+ ('groupup-seed-01@example.com','Nadia',array['Python','SQL'],array['Figma'],'01'),
+ ('groupup-seed-02@example.com','Arjun',array['JavaScript','Git'],array['Testing'],'01'),
+ ('groupup-seed-03@example.com','Mei',array['Figma','UML'],array['SQL'],'01'),
+ ('groupup-seed-04@example.com','Hafiz',array['Testing','Java'],array['Documentation'],'01'),
+ ('groupup-seed-05@example.com','Sara',array['Documentation','UML'],array['Python'],'02'),
+ ('groupup-seed-06@example.com','Daniel',array['Java','SQL'],array['Git'],'02')
 ) v(email,name,have,need,occurrence);
 -- Insert directory-only Auth identities without passwords or login identities.
 insert into auth.users(id,instance_id,aud,role,email,raw_user_meta_data)

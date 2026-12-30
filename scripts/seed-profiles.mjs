@@ -4,9 +4,9 @@ const key = process.env.SUPABASE_ANON_KEY;
 const password = process.env.DEMO_PASSWORD;
 if (!url || !key || !password) throw Error('Set SUPABASE_URL, SUPABASE_ANON_KEY and DEMO_PASSWORD.');
 const profiles = [
-  { email: 'a@groupup.example.com', name: 'Alya Demo', availability: 'Available', skillsHave: ['Figma', 'UML', 'SQL'], skillsNeed: ['JavaScript', 'Testing'] },
-  { email: 'b@groupup.example.com', name: 'Bima Demo', availability: 'Available', skillsHave: ['JavaScript', 'Testing', 'Git'], skillsNeed: ['Figma', 'UML'] },
-  { email: 'c@groupup.example.com', name: 'Chia Demo', availability: 'Team full', skillsHave: ['Python', 'SQL', 'Git'], skillsNeed: ['Documentation'] }
+  { email: 'a@groupup.example.com', name: 'Alya', availability: 'Available', skillsHave: ['Figma', 'UML', 'SQL'], skillsNeed: ['JavaScript', 'Testing'] },
+  { email: 'b@groupup.example.com', name: 'Bima', availability: 'Available', skillsHave: ['JavaScript', 'Testing', 'Git'], skillsNeed: ['Figma', 'UML'] },
+  { email: 'c@groupup.example.com', name: 'Chia', availability: 'Team full', skillsHave: ['Python', 'SQL', 'Git'], skillsNeed: ['Documentation'] }
 ];
 async function call(path, token, body) {
   const res = await fetch(url + path, { method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) });

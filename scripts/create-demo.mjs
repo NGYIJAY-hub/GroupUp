@@ -16,7 +16,7 @@ for(let page=1;;page++){
 for(let i=0;i<emails.length;i++){
  const found=existing.find(u=>u.email===emails[i]);
  if(found){console.log('Already exists:',emails[i]);continue}
- await admin('users',{method:'POST',body:JSON.stringify({email:emails[i],password,email_confirm:true,user_metadata:{name:['Alya Demo','Bima Demo','Chia Demo'][i]}})});
+ await admin('users',{method:'POST',body:JSON.stringify({email:emails[i],password,email_confirm:true,user_metadata:{name:['Alya','Bima','Chia'][i]}})});
  console.log('Created:',emails[i]);
 }
 console.log('Run scripts/seed-demo.sql in the SQL editor to seed verified enrollments.');

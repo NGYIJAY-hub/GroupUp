@@ -7,14 +7,14 @@ do $$ begin
 end $$;
 -- Also support demo users created before the profile trigger was installed.
 insert into public.student(id,name)
- select id,case email when 'a@groupup.example.com' then 'Alya Demo'
- when 'b@groupup.example.com' then 'Bima Demo' else 'Chia Demo' end
+ select id,case email when 'a@groupup.example.com' then 'Alya'
+ when 'b@groupup.example.com' then 'Bima' else 'Chia' end
  from auth.users where email in ('a@groupup.example.com','b@groupup.example.com','c@groupup.example.com')
  on conflict(id) do nothing;
 insert into public.faculty(name) values('FCSIT') on conflict do nothing;
 update public.student s set faculty_id=f.id,
- name=case u.email when 'a@groupup.example.com' then 'Alya Demo'
- when 'b@groupup.example.com' then 'Bima Demo' else 'Chia Demo' end
+ name=case u.email when 'a@groupup.example.com' then 'Alya'
+ when 'b@groupup.example.com' then 'Bima' else 'Chia' end
  from public.faculty f,auth.users u
  where s.id=u.id and f.name='FCSIT' and u.email in ('a@groupup.example.com','b@groupup.example.com','c@groupup.example.com');
 insert into public.course(code) values('WIA2006') on conflict do nothing;
