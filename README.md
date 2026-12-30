@@ -25,6 +25,8 @@ Obtain the demo password from the project administrator. Keep passwords and serv
 5. Copy the URL and publishable/anon key into config.js. Enable email/password Auth in the project if disabled.
 6. Optionally run `npm run demo:profiles` to populate the three fictional accounts with sample skills, needs and availability. This overwrites those demo profiles' listed fields. It requires the demo password and publishable key in .env and uses ordinary signed-in profile updates.
 
+For six additional fictional directory entries, run `scripts/seed-directory.sql` in the Supabase SQL Editor as an administrator. These passwordless fixtures cannot sign in or respond to invitations. Their WIA2006 enrollments are simulated for the prototype. Use the A/B/C accounts for interactive testing. Re-running the seed avoids duplicate entries.
+
 ## Local app
 
 ```sh
