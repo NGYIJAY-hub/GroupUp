@@ -1,0 +1,12 @@
+{
+  "name": "groupup",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/local.test.mjs",
+    "test:hosted": "node --env-file=.env tests/hosted.mjs",
+    "demo": "node --env-file=.env scripts/create-demo.mjs"
+  }
+}

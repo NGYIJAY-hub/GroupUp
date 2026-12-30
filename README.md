@@ -1,1 +1,52 @@
 # GroupUp
+
+WIA2006 prototype for Universiti Malaya. The SPA uses Supabase Auth and Postgres RPCs. There is no mock-data fallback. The Week 8 ERD maps to the 12 tables in the first migration. One invitation links to one offering and occurrence.
+
+Live prototype: [GroupUp on Cloudflare Pages](https://groupup-wia2006.pages.dev/).
+The current entry point is `index.html`. The older `groupup (2).html` is retained as the original prototype.
+
+The hosted prototype is connected to the GroupUp Supabase project. Demo accounts are
+`a@groupup.example.com`, `b@groupup.example.com`, and `c@groupup.example.com`.
+Obtain the demo password from the project administrator. Keep passwords and service-role keys out of Git.
+
+## Hosted Supabase
+
+1. Create a Supabase project. Install the Supabase CLI and Node.js 20.6 or newer. From this directory run:
+
+   ```sh
+   supabase login
+   supabase link --project-ref YOUR_PROJECT_REF
+   supabase db push
+   ```
+
+2. Copy .env.example to .env. Fill in the project URL, publishable (or legacy anon) key, legacy service-role key and a strong demo password. Keep .env private. The service-role key is only used by the local admin script. Never put it in config.js, Pages variables or Git.
+3. Run `npm run demo`. This creates confirmed fictional Auth accounts a@groupup.example.com, b@groupup.example.com and c@groupup.example.com. Existing accounts are preserved, including passwords.
+4. In the Supabase SQL Editor run the contents of scripts/seed-demo.sql as an administrator. A and B get WIA2006 / OCC 01, C gets OCC 02. This is simulated academic verification. Real deployment needs an institutional verification process. Students can submit unverified claims; only an administrator can verify them.
+5. Copy the URL and publishable/anon key into config.js. Enable email/password Auth in the project if disabled.
+
+## Local app
+
+```sh
+npm start
+```
+
+Open http://localhost:8000. Sign in with the demo email and DEMO_PASSWORD. Internet access is required for the Supabase, Tailwind and icon CDNs. Use separate browser profiles or a private window for B. A sends to B, B responds via the bell, and A opens Profile → Request history. Click a student's name to view permitted contact fields. Profile settings control sharing independently for phone and email.
+
+For a fully local Supabase instance, install Docker and the Supabase CLI, then run `supabase start` and `supabase db reset` (this destroys the local database). Use the local URL and keys printed by `supabase status` in .env and config.js. Run the demo command and execute scripts/seed-demo.sql in the local Studio SQL Editor at the Studio URL printed by the CLI. Then start the app.
+
+## Verification
+
+```sh
+npm test
+npm run test:hosted
+```
+
+The first command runs offline JavaScript and schema structure checks. The second uses three independent authenticated API sessions and checks persistence, duplicate/self/cross-occurrence denial, receiver-only responses, notifications, decline, acceptance, direct table access, verification restrictions and contact consent. Run it against a freshly seeded demo project. It creates real request history. To repeat, an administrator can run scripts/reset-demo-requests.sql, which permanently removes requests between the three demo accounts and their dependent records. The test restores profile settings. Also verify the browser flow in two separate browser profiles.
+
+## Cloudflare Pages
+
+Connect the repository to Pages. Set build command to `node scripts/build.mjs` and output directory to `dist`. Set SUPABASE_URL and SUPABASE_ANON_KEY to the project URL and publishable/anon key in Pages build variables. Deploy. The build copies only index.html and generated config.js. Do not add service-role keys or database passwords to Pages. For a local build, set those same environment variables and run `npm run build`.
+
+## Security and scope
+
+All 12 tables have RLS enabled and browser roles have no direct table privileges. Authenticated RPCs expose explicit projections and controlled writes. Sending and responding run in database transactions. A unique partial index prevents concurrent duplicate live invitations. Contact fields live in the protected student table and shared_contact returns only opted-in fields to accepted participants. The application uses the signed-in user ID from the database session. Email/password demo accounts are fictional and do not establish UM or FCSIT membership. Production needs institutional identity and enrollment verification, operational monitoring and appropriate privacy review.
