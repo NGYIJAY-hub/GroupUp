@@ -7,6 +7,7 @@
     "build": "node scripts/build.mjs",
     "test": "node --test tests/local.test.mjs",
     "test:hosted": "node --env-file=.env tests/hosted.mjs",
-    "demo": "node --env-file=.env scripts/create-demo.mjs"
+    "demo": "node --env-file=.env scripts/create-demo.mjs",
+    "demo:profiles": "node --env-file=.env scripts/seed-profiles.mjs"
   }
 }

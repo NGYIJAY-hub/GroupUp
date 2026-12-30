@@ -23,6 +23,7 @@ Obtain the demo password from the project administrator. Keep passwords and serv
 3. Run `npm run demo`. This creates confirmed fictional Auth accounts a@groupup.example.com, b@groupup.example.com and c@groupup.example.com. Existing accounts are preserved, including passwords.
 4. In the Supabase SQL Editor run the contents of scripts/seed-demo.sql as an administrator. A and B get WIA2006 / OCC 01, C gets OCC 02. This is simulated academic verification. Real deployment needs an institutional verification process. Students can submit unverified claims; only an administrator can verify them.
 5. Copy the URL and publishable/anon key into config.js. Enable email/password Auth in the project if disabled.
+6. Optionally run `npm run demo:profiles` to populate the three fictional accounts with sample skills, needs and availability. This overwrites those demo profiles' listed fields. It requires the demo password and publishable key in .env and uses ordinary signed-in profile updates.
 
 ## Local app
 
