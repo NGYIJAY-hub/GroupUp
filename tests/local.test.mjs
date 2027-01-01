@@ -15,57 +15,37 @@ function app({hash='',search='',cfg}={}){
  return {run:s=>vm.runInContext(s,context),elements};
 }
 
-test('authentication offers account creation and guest preview',()=>{
- const a=app();
- assert.match(a.elements.get('#modalBody').innerHTML,/Continue as guest/);
- assert.match(a.elements.get('#modalBody').innerHTML,/id="googleAuth" hidden/);
- assert.doesNotMatch(a.elements.get('#modalBody').innerHTML,/minlength/);
- a.run("authForm('create')");
- assert.match(a.elements.get('#modalBody').innerHTML,/Full name/);
- assert.match(a.elements.get('#modalBody').innerHTML,/minlength="8"/);
- a.run("authForm('create',true)");
- assert.match(a.elements.get('#modalTitle').innerHTML,/Save your guest account/);
+test('login offers exactly two Google choices and guest access',()=>{
+ const a=app({cfg:{url:'https://example.supabase.co',key:'public'}});
+ const body=a.elements.get('#modalBody').innerHTML;
+ assert.equal((body.match(/<button/g)||[]).length,3);
+ for(const label of ['Sign in with Google','Sign up with Google','Sign in as guest'])assert.ok(body.includes(label));
+ assert.doesNotMatch(body,/<input|<a |password/i);
 });
 
-test('admin shortcut goes to Supabase Users without a session or key in the URL',()=>{
- const a=app({cfg:{url:'https://exampleabc.supabase.co',key:'example-key'}});
- assert.match(a.elements.get('#modalBody').innerHTML,/href="https:\/\/supabase.com\/dashboard\/project\/exampleabc\/auth\/users"/);
-});
-
-test('forgot password requests a link for the current site without requiring a password',async()=>{
- const a=app();
- assert.match(a.elements.get('#modalBody').innerHTML,/Forgot password/);
- a.run(`client={auth:{resetPasswordForEmail:async(email,opts)=>{
-   if(email!=='a@example.com'||opts.redirectTo!=='http://localhost:8000/')throw Error('Wrong destination');
-   return {data:{},error:null}
- }}}; $('#loginEmail').value=' a@example.com '; $('#forgotPassword').onclick()`);
- assert.doesNotMatch(a.elements.get('#modalBody').innerHTML,/type="password"/);
- await a.run("$('#loginForm').onsubmit({preventDefault(){}})");
- assert.match(a.elements.get('#authError').textContent,/inbox/i);
-});
-
-test('a rejected email or rate limit explains the next step',async()=>{
- const a=app();
- for(const [code,expected] of [['email_address_not_authorized',/admin/i],['over_email_send_rate_limit',/try again later/i],['invalid_credentials',/GroupUp password/i]]){
-  a.run(`client={auth:{signInWithPassword:async()=>({error:{code:'${code}',message:'generic'}})}}; authForm()`);
-  await a.run("$('#loginForm').onsubmit({preventDefault(){}})");
-  assert.match(a.elements.get('#authError').textContent,expected);
- }
-});
-
-for(const type of ['invite','recovery','signup']){
- test(type+' callback prompts for a password only when needed',async()=>{
-  const a=app({hash:'#type='+type+'&access_token=example'});
-  await a.run(`client={rpc:async name=>({data:name==='student_auth_status'?{guest:false}:[]})};
-   applySession({user:{id:'a',email:'a@example.com'}})`);
-  assert.equal(a.elements.get('#modalBody').innerHTML.includes('id="finishPassword"'),type!=='signup');
+for(const id of ['googleSignIn','googleSignUp','guestUpgrade']){
+ test(id+' uses Google OAuth and returns to GroupUp',async()=>{
+  const a=app();
+  a.run("client={auth:{signInWithOAuth:async x=>{window.sent=x;return {error:null}}}}");
+  assert.equal(a.run("typeof $('#"+id+"').onclick"),'function');
+  await a.run("$('#"+id+"').onclick()");
+  assert.equal(a.run('window.sent.provider'),'google');
+  assert.equal(a.run('window.sent.options.redirectTo'),'http://localhost:8000/');
  });
 }
 
-test('expired links give instructions without displaying URL parameters',async()=>{
- const a=app({hash:'#error=access_denied&error_code=otp_expired&error_description=private'});
+test('guest sign-in reports Supabase failure without fake student data',async()=>{
+ const a=app();
+ a.run("client={auth:{signInAnonymously:async()=>({error:{message:'Guest access disabled'}})}}");
+ await a.run("$('#guestAuth').onclick()");
+ assert.match(a.elements.get('#authError').textContent,/Guest access disabled/);
+ assert.equal(a.run('students.length'),0);
+});
+
+test('cancelled OAuth gives retry instructions without leaking parameters',async()=>{
+ const a=app({hash:'#error=access_denied&error_description=private'});
  await a.run('applySession(null)');
- assert.match(a.elements.get('#modalBody').innerHTML,/expired/i);
+ assert.match(a.elements.get('#modalBody').innerHTML,/try again/i);
  assert.doesNotMatch(a.elements.get('#modalBody').innerHTML,/private/);
 });
 
