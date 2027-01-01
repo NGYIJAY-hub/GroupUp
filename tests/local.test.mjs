@@ -4,13 +4,13 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const source=html.slice(html.lastIndexOf('<script>')+8,html.lastIndexOf('</script>'));
-function app(){
+function app({hash='',search='',cfg}={}){
  const elements=new Map();
  const element=()=>({classList:{add(){},remove(){},toggle(){},contains(){return false}},style:{},value:'',innerHTML:'',textContent:'',checked:false,focus(){},scrollIntoView(){},getBoundingClientRect(){return {left:10,top:10,width:40,height:40,bottom:50}}});
  const document={querySelector(s){if(!elements.has(s))elements.set(s,element());return elements.get(s)},querySelectorAll(){return []},addEventListener(){}};
  const storage=new Map();
  const localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
- const context=vm.createContext({document,window:{innerWidth:1024,innerHeight:768},location:{origin:'http://localhost:8000',pathname:'/'},localStorage,setInterval(){},setTimeout(){},clearTimeout(){},console});
+ const context=vm.createContext({document,window:{innerWidth:1024,innerHeight:768,GROUPUP_CONFIG:cfg},location:new URL('http://localhost:8000/'+search+hash),URL,URLSearchParams,history:{replaceState(){}},localStorage,setInterval(){},setTimeout(){},clearTimeout(){},console});
  new vm.Script(source).runInContext(context);
  return {run:s=>vm.runInContext(s,context),elements};
 }
@@ -18,11 +18,55 @@ function app(){
 test('authentication offers account creation and guest preview',()=>{
  const a=app();
  assert.match(a.elements.get('#modalBody').innerHTML,/Continue as guest/);
- assert.match(a.elements.get('#modalBody').innerHTML,/Continue with Google/);
+ assert.match(a.elements.get('#modalBody').innerHTML,/id="googleAuth" hidden/);
+ assert.doesNotMatch(a.elements.get('#modalBody').innerHTML,/minlength/);
  a.run("authForm('create')");
  assert.match(a.elements.get('#modalBody').innerHTML,/Full name/);
+ assert.match(a.elements.get('#modalBody').innerHTML,/minlength="8"/);
  a.run("authForm('create',true)");
  assert.match(a.elements.get('#modalTitle').innerHTML,/Save your guest account/);
+});
+
+test('admin shortcut goes to Supabase Users without a session or key in the URL',()=>{
+ const a=app({cfg:{url:'https://exampleabc.supabase.co',key:'example-key'}});
+ assert.match(a.elements.get('#modalBody').innerHTML,/href="https:\/\/supabase.com\/dashboard\/project\/exampleabc\/auth\/users"/);
+});
+
+test('forgot password requests a link for the current site without requiring a password',async()=>{
+ const a=app();
+ assert.match(a.elements.get('#modalBody').innerHTML,/Forgot password/);
+ a.run(`client={auth:{resetPasswordForEmail:async(email,opts)=>{
+   if(email!=='a@example.com'||opts.redirectTo!=='http://localhost:8000/')throw Error('Wrong destination');
+   return {data:{},error:null}
+ }}}; $('#loginEmail').value=' a@example.com '; $('#forgotPassword').onclick()`);
+ assert.doesNotMatch(a.elements.get('#modalBody').innerHTML,/type="password"/);
+ await a.run("$('#loginForm').onsubmit({preventDefault(){}})");
+ assert.match(a.elements.get('#authError').textContent,/inbox/i);
+});
+
+test('a rejected email or rate limit explains the next step',async()=>{
+ const a=app();
+ for(const [code,expected] of [['email_address_not_authorized',/admin/i],['over_email_send_rate_limit',/try again later/i],['invalid_credentials',/GroupUp password/i]]){
+  a.run(`client={auth:{signInWithPassword:async()=>({error:{code:'${code}',message:'generic'}})}}; authForm()`);
+  await a.run("$('#loginForm').onsubmit({preventDefault(){}})");
+  assert.match(a.elements.get('#authError').textContent,expected);
+ }
+});
+
+for(const type of ['invite','recovery','signup']){
+ test(type+' callback prompts for a password only when needed',async()=>{
+  const a=app({hash:'#type='+type+'&access_token=example'});
+  await a.run(`client={rpc:async name=>({data:name==='student_auth_status'?{guest:false}:[]})};
+   applySession({user:{id:'a',email:'a@example.com'}})`);
+  assert.equal(a.elements.get('#modalBody').innerHTML.includes('id="finishPassword"'),type!=='signup');
+ });
+}
+
+test('expired links give instructions without displaying URL parameters',async()=>{
+ const a=app({hash:'#error=access_denied&error_code=otp_expired&error_description=private'});
+ await a.run('applySession(null)');
+ assert.match(a.elements.get('#modalBody').innerHTML,/expired/i);
+ assert.doesNotMatch(a.elements.get('#modalBody').innerHTML,/private/);
 });
 
 test('guest previews cannot send requests',()=>{

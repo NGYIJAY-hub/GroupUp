@@ -392,35 +392,76 @@ async function refreshData(){
  currentUserId=session.user.id;
  refreshFilterOptions();renderFilters();renderGrid();
 }
+// Read the purpose before Supabase consumes the URL. Only its authenticated session can update a password.
+function accountLink(){
+ const hash=new URLSearchParams(location.hash.slice(1)),query=new URLSearchParams(location.search);
+ if(hash.has('error')||query.has('error'))return 'error';
+ if(hash.has('access_token')&&['invite','recovery'].includes(hash.get('type')))return 'password';
+ return query.get('finishAccount')==='1'?'password':'';
+}
+let pendingLink=accountLink(),googleAvailable;
+function adminLink(){
+ const project=window.GROUPUP_CONFIG?.url?.match(/^https:\/\/([a-z0-9-]+)\.supabase\.co\/?$/i)?.[1];
+ return project?`<a class="block mt-3 text-center text-sm text-slate-600 hover:underline" target="_blank" rel="noopener noreferrer" href="https://supabase.com/dashboard/project/${project}/auth/users">Admin dashboard <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`:'';
+}
+function offerGoogle(button){
+ const cfg=window.GROUPUP_CONFIG;
+ if(!client||!cfg)return;
+ googleAvailable??=fetch(cfg.url.replace(/\/$/,'')+'/auth/v1/settings',{headers:{apikey:cfg.key}})
+  .then(r=>r.ok?r.json():null).then(settings=>settings?.external?.google===true).catch(()=>false);
+ googleAvailable.then(enabled=>{button.hidden=!enabled});
+}
+function authMessage(e){
+ if(e.code==='email_address_not_authorized')return 'Email delivery is restricted. Ask your GroupUp admin to configure an email provider.';
+ if(e.code==='over_email_send_rate_limit'||e.status===429)return 'Too many requests. Please try again later.';
+ if(e.code==='email_not_confirmed')return 'Confirm your email first. If the link has expired, ask the admin for a fresh invitation.';
+ if(e.code==='invalid_credentials')return 'Check your email and GroupUp password. If you were invited, open your invitation first or use Forgot password.';
+ return e.message||String(e);
+}
 function authForm(mode='signin',upgrading=false,message=''){
- const create=mode==='create',redirect=location.origin+location.pathname;
+ const create=mode==='create',reset=mode==='reset',redirect=location.origin+location.pathname;
+ const previousEmail=$('#loginEmail')?.value||'';
  $('#modalClose').classList.toggle('hidden',!upgrading);
- showModal(create?(upgrading?'Save your guest account':'Create a GroupUp account'):'Sign in to GroupUp',`
+ showModal(reset?'Reset your password':create?(upgrading?'Save your guest account':'Create a GroupUp account'):'Sign in to GroupUp',`
  <form id="loginForm" class="space-y-3">
- <p class="text-sm text-slate-600">${create?'Use your UM Siswa email for automatic email verification after confirmation.':'Sign in to find your teammates.'}</p>
+ <p class="text-sm text-slate-600">${reset?'Enter your GroupUp email to request a password reset link.':create?'Use your UM Siswa email for automatic verification after confirmation.':'Use your GroupUp password. If you were invited, open your email invitation first.'}</p>
  ${create&&!upgrading?`<label class="block">Full name<input id="loginName" required maxlength="100" class="${INP}" autocomplete="name"></label>`:''}
  <label class="block">Email<input id="loginEmail" type="email" required class="${INP}" autocomplete="email"></label>
- ${upgrading?'':`<label class="block">Password<input id="loginPassword" type="password" required minlength="8" class="${INP}" autocomplete="${create?'new-password':'current-password'}"></label>`}
+ ${upgrading||reset?'':`<label class="block">Password<input id="loginPassword" type="password" required ${create?'minlength="8"':''} class="${INP}" autocomplete="${create?'new-password':'current-password'}"></label>`}
+ ${mode==='signin'?'<button type="button" id="forgotPassword" class="block ml-auto text-sm text-indigo-700">Forgot password?</button>':''}
  <p id="authError" role="status" class="text-sm text-rose-600">${esc(message)}</p>
- <button class="w-full py-2 rounded-lg bg-indigo-600 text-white">${create?'Create account':'Sign in'}</button>
+ <button id="authSubmit" class="w-full py-2 rounded-lg bg-indigo-600 text-white disabled:opacity-50">${reset?'Send reset link':create?'Create account':'Sign in'}</button>
  </form>
- <button id="googleAuth" class="mt-3 w-full py-2 rounded-lg border">Continue with Google</button>
- ${upgrading?'':`<button id="guestAuth" class="mt-3 w-full py-2 rounded-lg border">Continue as guest</button>`}
- <button id="switchAuth" class="mt-3 w-full text-sm text-indigo-700">${create?(upgrading?'Back to profile':'Already have an account? Sign in'):'New here? Create account'}</button>`);
+ ${reset?'':'<button id="googleAuth" hidden class="mt-3 w-full py-2 rounded-lg border">Continue with Google</button>'}
+ ${upgrading||reset?'':`<button id="guestAuth" class="mt-3 w-full py-2 rounded-lg border">Continue as guest</button>`}
+ <button id="switchAuth" class="mt-3 w-full text-sm text-indigo-700">${reset?'Back to sign in':create?(upgrading?'Back to profile':'Already have an account? Sign in'):'New here? Create account'}</button>
+ ${mode==='signin'?adminLink():''}`);
+ $('#loginEmail').value=previousEmail;
+ const errorBox=$('#authError'),submit=$('#authSubmit');
  const run=async action=>{
-  const errorBox=$('#authError');
-  try{if(!client)throw Error('Supabase is not configured.');errorBox.textContent='';await action()}
-  catch(e){errorBox.textContent=e.message||String(e)}
+  if(submit.disabled)return;
+  submit.disabled=true;
+  try{if(!client)throw Error('Supabase is not configured.');errorBox.textContent='';errorBox.className='text-sm text-rose-600';await action()}
+  catch(e){errorBox.textContent=authMessage(e)}
+  finally{submit.disabled=false}
  };
- $('#loginForm').onsubmit=e=>{e.preventDefault();run(async()=>{
-  const email=$('#loginEmail').value.trim(),password=upgrading?'':$('#loginPassword').value;
+ $('#loginForm').onsubmit=e=>{e.preventDefault();return run(async()=>{
+  const email=$('#loginEmail').value.trim(),password=upgrading||reset?'':$('#loginPassword').value;
   let result;
-  if(create&&upgrading)result=await client.auth.updateUser({email},{emailRedirectTo:redirect+'?finishAccount=1'});
+  if(reset)result=await client.auth.resetPasswordForEmail(email,{redirectTo:redirect});
+  else if(create&&upgrading)result=await client.auth.updateUser({email},{emailRedirectTo:redirect+'?finishAccount=1'});
   else if(create)result=await client.auth.signUp({email,password,options:{emailRedirectTo:redirect,data:{name:$('#loginName').value.trim()}}});
   else result=await client.auth.signInWithPassword({email,password});
   if(result.error)throw result.error;
-  if(create)$('#authError').textContent='Check your email to confirm your account, then return to GroupUp.';
+  if(create||reset){
+   errorBox.className='text-sm text-emerald-700';
+   errorBox.textContent=reset?'Check your inbox and spam folder. If your account is eligible, you’ll receive a reset link.':'Check your email to confirm your account, then return to GroupUp.';
+  }
  })};
+ $('#switchAuth').onclick=()=>upgrading?openProfile():authForm(create||reset?'signin':'create');
+ if(reset)return;
+ if(!create)$('#forgotPassword').onclick=()=>authForm('reset');
+ offerGoogle($('#googleAuth'));
  $('#googleAuth').onclick=()=>run(async()=>{
   const options={redirectTo:redirect,queryParams:{hd:'siswa.um.edu.my'}};
   const {error}=upgrading?await client.auth.linkIdentity({provider:'google',options}):await client.auth.signInWithOAuth({provider:'google',options});
@@ -429,38 +470,47 @@ function authForm(mode='signin',upgrading=false,message=''){
  if(!upgrading)$('#guestAuth').onclick=()=>run(async()=>{
   const {error}=await client.auth.signInAnonymously();if(error)throw error;
  });
- $('#switchAuth').onclick=()=>upgrading?openProfile():authForm(create?'signin':'create');
 }
 function loginScreen(message=''){
  document.querySelector('main').classList.add('hidden');$('#fab').classList.add('hidden');
  authForm('signin',false,message);
 }
-function finishGuestAccount(){
+function setPassword(){
+ if(!session||session.user.is_anonymous)return;
+ const owner=session.user.id;
  showModal('Set your password',`<form id="finishAccountForm" class="space-y-3">
- <p class="text-sm text-slate-600">Your email is linked. Set a password to sign in again.</p>
+ <p class="text-sm text-slate-600">Choose a GroupUp password of at least 8 characters for ${esc(session.user.email)}.</p>
  <label class="block">New password<input id="finishPassword" type="password" minlength="8" required autocomplete="new-password" class="${INP}"></label>
  <p id="finishError" role="status" class="text-sm text-rose-600"></p>
  <button class="w-full py-2 bg-indigo-600 text-white rounded-lg">Save password</button></form>`);
  $('#finishAccountForm').onsubmit=async e=>{e.preventDefault();try{
+  if(session?.user.id!==owner)throw Error('Your session changed. Please sign in again.');
   const {error}=await client.auth.updateUser({password:$('#finishPassword').value});if(error)throw error;
-  const url=new URL(location.href);url.searchParams.delete('finishAccount');history.replaceState(null,'',url);
-  closeModal();toast('Account ready');
+  $('#finishPassword').value='';closeModal();toast('Password saved');
  }catch(e){$('#finishError').textContent=e.message}};
 }
-async function applySession(s){
+async function applySession(s,event){
+ if(s&&s.user.id===session?.user.id&&event!=='PASSWORD_RECOVERY'&&s.user.is_anonymous===session.user.is_anonymous){
+  session=s;return;
+ }
+ const link=pendingLink;pendingLink='';
+ if(link)history.replaceState(null,'',location.pathname);
+ const linkError='This link is invalid or expired. Request a new invitation or use Forgot password.';
  if(guideIndex>=0&&guideOwner!==s?.user.id)endGuide(false);
  session=s;refreshVersion++;students=[];teamRequests=[];notifications=[];authStatus={guest:false,umEmailVerified:false};currentUserId=s?.user.id||null;
- if(!s){loginScreen();return}
+ if(!s){loginScreen(link?linkError:'');return}
  $('#modalClose').classList.remove('hidden');$('#modal').classList.add('hidden');$('#modal').classList.remove('flex');
  document.querySelector('main').classList.remove('hidden');$('#fab').classList.remove('hidden');
  $('#grid').innerHTML='';$('#resultInfo').textContent='Loading…';
+ const needsPassword=(link==='password'||event==='PASSWORD_RECOVERY')&&!s.user.is_anonymous;
+ if(needsPassword)setPassword();
+ if(link==='error')toast(linkError);
  try{
-  const status=await rpc('student_auth_status');if(session!==s)return;authStatus=status;
-  await rpc('verify_my_claims');if(session!==s)return;
+  const status=await rpc('student_auth_status');if(currentUserId!==s.user.id)return;authStatus=status;
+  await rpc('verify_my_claims');if(currentUserId!==s.user.id)return;
   $('#guestBanner').classList.toggle('hidden',!authStatus.guest);
   await refreshData();
-  if(session===s&&!authStatus.guest&&new URLSearchParams(location.search).get('finishAccount')==='1'){finishGuestAccount();return}
-  if(session===s&&me()&&!guideCompleted(s.user.id))startGuide()
+  if(!needsPassword&&currentUserId===s.user.id&&me()&&!guideCompleted(s.user.id))startGuide()
  }catch(e){$('#resultInfo').textContent='Backend error. Refresh to retry.';fail(e)}
 }
 function openSendModal(id){
@@ -564,10 +614,12 @@ async function openProfile(){
  <button id="manageCourses" class="mt-4 w-full py-2 rounded-xl border">Manage enrollment claims</button>
  <button id="pSave" class="mt-4 w-full py-2 rounded-lg bg-indigo-600 text-white">Save changes</button>
  <button id="historyBtn" class="mt-3 w-full py-2 rounded-lg border">Request history</button>
- <button id="signOut" class="mt-3 w-full py-2 rounded-lg border">Sign out</button>`);
+ <button id="setPassword" class="mt-3 w-full py-2 rounded-lg border">Set or change password</button>
+ <button id="signOut" class="mt-3 w-full py-2 rounded-lg border">Sign out</button>${adminLink()}`);
  const have=setupSkills('pHave',u.skillsHave),need=setupSkills('pNeed',u.skillsNeed);
  $('#manageCourses').onclick=manageCourses;
  $('#historyBtn').onclick=openHistory;
+ $('#setPassword').onclick=setPassword;
  $('#signOut').onclick=async()=>{const {error}=await client.auth.signOut();if(error)fail(error)};
  $('#pSave').onclick=async()=>{try{
  have.add();need.add();const val=id=>$('#'+id).value.trim(),ck=id=>$('#'+id).checked;
@@ -586,8 +638,7 @@ try{
  const cfg=window.GROUPUP_CONFIG;
  if(!cfg?.url||!cfg?.key||!window.supabase)throw Error('Set the Supabase URL and publishable key in config.js.');
  client=window.supabase.createClient(cfg.url,cfg.key);
- client.auth.onAuthStateChange((_event,s)=>{setTimeout(()=>applySession(s),0)});
- client.auth.getSession().then(({data,error})=>{if(error)throw error;applySession(data.session)}).catch(e=>loginScreen(e.message));
+ client.auth.onAuthStateChange((event,s)=>{setTimeout(()=>applySession(s,event),0)});
 }catch(e){loginScreen(e.message)}
 setInterval(async()=>{if(session&&!document.hidden){try{
  const [r,n]=await Promise.all([rpc('request_history'),rpc('my_notifications')]);teamRequests=r;notifications=n;if(me())renderGrid();

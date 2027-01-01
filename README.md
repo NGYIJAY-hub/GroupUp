@@ -9,6 +9,12 @@ The hosted prototype is connected to the GroupUp Supabase project. Demo accounts
 `a@groupup.example.com`, `b@groupup.example.com`, and `c@groupup.example.com`.
 Obtain the demo password from the project administrator. Keep passwords and service-role keys out of Git.
 
+## Sign-in help
+
+- Students open [GroupUp](https://groupup-wia2006.pages.dev/) and use their GroupUp email and password. Invited students open the newest invitation and choose a password. For a confirmed account with no known password, use **Forgot password?**. Signed-in members can also open **My Profile → Set or change password**.
+- Admins choose **Admin dashboard** on the sign-in screen or in My Profile. Sign in with an existing Supabase project member account to open **Authentication → Users**. The link grants no permissions. Check confirmation status before sending a fresh invite or password reset. Never ask for another person's password or link.
+- Old links pointing to localhost may be expired or already consumed. Request a fresh link. Do not forward the old URL. If email fails, check **Authentication → Emails → SMTP Settings**. Supabase's [built-in sender](https://supabase.com/docs/guides/auth/auth-smtp) restricts recipients to organization team members and limits email volume. Configure custom SMTP for classmates. Keep confirmation enabled because UM verification relies on it.
+
 ## Hosted Supabase
 
 1. Create a Supabase project. Install the Supabase CLI and Node.js 20.6 or newer. From this directory run:
@@ -32,7 +38,7 @@ For six additional fictional directory entries, run `scripts/seed-directory.sql`
 1. Apply all migrations with `supabase db push` before deploying the frontend.
 2. In the hosted Supabase project, enable anonymous sign-ins and manual identity linking under Authentication → Providers. Keep email confirmation enabled. Configure rate limits and abuse protection before public use.
 3. For Google, create a Google OAuth web client in Google Cloud. Use the callback URL shown in Supabase's Google provider settings as an authorized redirect URI. Enter the client ID and secret in the Supabase Google provider settings. Keep the secret out of Git and frontend code.
-4. Under Authentication → URL Configuration, set the site URL to `https://groupup-wia2006.pages.dev` and allow `https://groupup-wia2006.pages.dev/**` and `http://localhost:8000/**` as redirect URLs. Configure a production SMTP provider for reliable confirmation emails.
+4. Under Authentication → URL Configuration, set the site URL to `https://groupup-wia2006.pages.dev/`. Allow `https://groupup-wia2006.pages.dev/` and `https://groupup-wia2006.pages.dev/?finishAccount=1`. For a separate development project, use the matching local URLs on port 8000. The Google option appears once the Supabase Google provider is enabled.
 5. Sign in with Google or create an account and confirm the email. A confirmed `@siswa.um.edu.my` address automatically approves the user's self-declared course claims in this prototype. Other addresses require admin approval. Google’s domain hint is only a convenience; the database checks the confirmed Auth email.
 
 Email ownership does not establish actual course enrollment. Automatic approval is a prototype convenience and should be replaced by institutional enrollment verification for production. Guests can browse fictional profiles only, and can upgrade through their profile. Email upgrades send a confirmation link before asking for a password. Google upgrades require manual linking. An address already attached to another account must use the existing account instead.
