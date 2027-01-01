@@ -1,0 +1,12 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "chrome",
+            "request": "launch",
+            "name": "Launch GroupUp",
+            "url": "https://groupup-wia2006.pages.dev/#",
+            "webRoot": "${workspaceFolder}"
+        }
+    ]
+}
