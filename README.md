@@ -15,6 +15,16 @@ Obtain the demo password from the project administrator. Keep passwords and serv
 - Admins can use **My Profile → Admin dashboard** with an existing Supabase project membership.
 - Before deploying, enable Google and anonymous sign-ins and confirm that a new and returning Google account work. Keep Google credentials in Supabase. Disable the Email provider after validating the switch if direct password access must also be disabled. Password-based test scripts require a separate email-enabled test project.
 
+## Request board
+
+Open [Post my request](https://groupup-wia2006.pages.dev/#post) after signing in. Choose a verified course and occurrence, choose whether you need a team or teammates, and write a short message. Review the preview, then publish. Use **Manage enrollment claims** if you have no verified course.
+
+The [request board](https://groupup-wia2006.pages.dev/#requests) shows your posts first. Edit or close each post there. One post is allowed per verified enrollment. Teammate counts are informational. Close a post when your team is full. Never include contact details in a post. Only verified classmates in that offering and occurrence can read it. Guests cannot read or publish posts.
+
+**Send team request** creates a private invitation to the author. The author responds in Notifications. Closing the post preserves existing invitations. The board refreshes every 30 seconds and has a manual refresh button.
+
+Apply `supabase/migrations/20270102000100_request_board.sql` before deploying this frontend. The migration extends the existing enrollment table. It keeps RLS and uses versioned edits to reject stale submissions. To roll back the interface, redeploy the previous Pages build. The earlier app ignores these optional fields.
+
 ## Hosted Supabase
 
 1. Create a Supabase project. Install the Supabase CLI and Node.js 20.6 or newer. From this directory run:

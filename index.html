@@ -56,6 +56,22 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
     Guest preview · Only fictional profiles are visible. <button id="guestUpgrade" class="font-semibold underline">Sign up with Google</button>
     <button id="guestSignOut" class="ml-2 underline">Exit guest mode</button>
   </div>
+  <nav id="boardNav" aria-label="Find a team" class="flex flex-wrap gap-3 items-center justify-between border-b border-slate-200 pb-4 mb-5">
+    <div class="inline-flex bg-slate-200/70 rounded-xl p-1 text-sm font-semibold">
+      <a href="#students" id="directoryTab" class="px-3 py-2 rounded-lg">Students</a>
+      <a href="#requests" id="boardTab" class="px-3 py-2 rounded-lg">Request board <span id="postCount" class="text-xs"></span></a>
+    </div>
+    <a href="#post" id="postBtn" class="rounded-xl px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm text-center shadow-sm w-full sm:w-auto"><i class="fa-solid fa-plus mr-2"></i>Post my request</a>
+  </nav>
+  <section id="postPage" hidden></section>
+  <section id="boardPage" hidden>
+    <div class="flex gap-3 justify-between items-center mb-4">
+      <div><h1 class="text-2xl font-bold">Request board</h1><p class="text-sm text-slate-500">Posts from your verified courses and occurrences</p></div>
+      <button id="refreshBoard" class="text-sm text-indigo-700 font-medium p-2" aria-label="Refresh requests"><i class="fa-solid fa-rotate-right"></i> Refresh</button>
+    </div>
+    <div id="boardList"></div>
+  </section>
+  <section id="directoryPage">
   <div class="flex flex-wrap items-end justify-between gap-3 mb-5">
     <div><h1 class="text-2xl font-bold">Find your teammates</h1><p id="resultInfo" class="text-sm text-slate-500"></p></div>
     <div class="flex items-center gap-4">
@@ -68,6 +84,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   </div>
   <div id="grid" class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3"></div>
   <div id="empty" class="hidden text-center py-20 text-slate-500"><i class="fa-regular fa-face-frown text-4xl mb-3"></i><p>No students match your search or filters.</p></div>
+  </section>
   <p class="mt-8 text-xs text-slate-400 text-center"><i class="fa-regular fa-clock mr-1"></i>GroupUp · Universiti Malaya · Verified course matching</p>
 </main>
 
@@ -315,6 +332,7 @@ let session=null, refreshVersion=0, authStatus={guest:false,umEmailVerified:fals
 /* First-use guide. Completion is stored per signed-in user on this browser. */
 const guideSteps=[
  {target:'#profileBtn',title:'Your profile',text:'Open your profile to edit your skills, availability and contact sharing. Manage enrollment claims and request history here too.'},
+ {target:'#postBtn',title:'Post my request',text:'Looking for a team or recruiting classmates? Post once per verified course and occurrence. Use the request board to edit, close or reply to posts.'},
  {target:'#searchBtn',title:'Search for students',text:'Use the search button to find students by name, course, occurrence or skill.'},
  {target:'#fab',title:'Narrow your results',text:'Open Filters to choose a course, occurrence or skills, and hide students whose teams are full.'},
  {target:'.card',title:'Meet your matches',text:'Student cards show skills, courses and availability. Select a name for details, or send a team request when your verified enrollments match.'},
@@ -386,11 +404,13 @@ window.addEventListener?.('resize',positionGuide);
 window.addEventListener?.('scroll',positionGuide,true);
 async function refreshData(){
  const v=++refreshVersion;
- const [d,r,n]=await Promise.all([rpc('directory'),rpc('request_history'),rpc('my_notifications')]);
+ const [d,r,n,p]=await Promise.all([rpc('directory'),rpc('request_history'),rpc('my_notifications'),rpc('request_board')]);
  if(v!==refreshVersion||!session)return;
  students=d.map(s=>({...s,photo:s.photo||avatar}));teamRequests=r;notifications=n;
  currentUserId=session.user.id;
  refreshFilterOptions();renderFilters();renderGrid();
+ posts=p;renderBoard();
+ if(location.hash==='#post'&&!$('#postForm'))renderPostPage();
 }
 function adminLink(){
  const project=window.GROUPUP_CONFIG?.url?.match(/^https:\/\/([a-z0-9-]+)\.supabase\.co\/?$/i)?.[1];
@@ -436,7 +456,8 @@ async function applySession(s){
  if(link)history.replaceState(null,'',location.pathname);
  const linkError='Google sign-in did not finish. Please try again.';
  if(guideIndex>=0&&guideOwner!==s?.user.id)endGuide(false);
- session=s;refreshVersion++;students=[];teamRequests=[];notifications=[];authStatus={guest:false,umEmailVerified:false};currentUserId=s?.user.id||null;
+ session=s;refreshVersion++;students=[];teamRequests=[];notifications=[];posts=[];authStatus={guest:false,umEmailVerified:false};currentUserId=s?.user.id||null;
+ $('#postPage').innerHTML='';$('#boardList').innerHTML='';$('#postCount').textContent='';
  if(!s){loginScreen(link?linkError:'');return}
  $('#modalClose').classList.remove('hidden');$('#modal').classList.add('hidden');$('#modal').classList.remove('flex');
  document.querySelector('main').classList.remove('hidden');$('#fab').classList.remove('hidden');
@@ -447,8 +468,164 @@ async function applySession(s){
   await rpc('verify_my_claims');if(currentUserId!==s.user.id)return;
   $('#guestBanner').classList.toggle('hidden',!authStatus.guest);
   await refreshData();
-  if(currentUserId===s.user.id&&me()&&!guideCompleted(s.user.id))startGuide()
+  if(currentUserId!==s.user.id)return;
+  showPage();
+  if(!onBoard()&&me()&&!guideCompleted(s.user.id))startGuide()
  }catch(e){$('#resultInfo').textContent='Backend error. Refresh to retry.';fail(e)}
+}
+/* Open team requests are scoped to a verified enrollment, separate from invitations. */
+let posts=[];
+const onBoard=()=>['#requests','#post'].includes(location.hash);
+const myCourses=()=>me()?.courses.filter(c=>c.verified)||[];
+const sameClass=(a,b)=>a.offeringId===b.offeringId&&a.occurrence===b.occurrence;
+const myPost=c=>posts.find(p=>p.studentId===currentUserId&&sameClass(p,c));
+const courseLabel=c=>c.courseCode+' · Occ '+c.occurrence;
+const postTitle=p=>p.kind==='team'?'Looking for a team':'Looking for '+p.slots+' teammate'+(p.slots===1?'':'s');
+const primary='px-4 py-2.5 text-sm font-semibold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50';
+function showPage(){
+ const posting=location.hash==='#post',board=location.hash==='#requests';
+ $('#boardPage').hidden=!board;$('#postPage').hidden=!posting;$('#directoryPage').hidden=onBoard();
+ $('#boardNav').classList.toggle('hidden',posting);
+ for(const id of ['fab','searchBtn','guideBtn'])$('#'+id).classList.toggle('hidden',onBoard());
+ for(const id of ['directoryTab','boardTab']){
+  const active=(id==='boardTab')===board;
+  $('#'+id).className='px-3 py-2 rounded-lg '+(active?'bg-white text-indigo-700 shadow-sm':'text-slate-600');
+ }
+ if(posting)renderPostPage();else $('#postPage').innerHTML='';
+ if(board)renderBoard();
+}
+window.addEventListener?.('hashchange',()=>{
+ if(!session||!me())return;
+ if(guideIndex>=0)endGuide(false);
+ closeModal();closeDrawer();
+ if(onBoard())closeSearch();
+ showPage();window.scrollTo(0,0);
+ if(location.hash==='#requests')refreshData().catch(fail);
+});
+$('#refreshBoard').onclick=()=>refreshData().then(()=>toast('Board refreshed')).catch(fail);
+
+function boardGate(){
+ if(!authStatus.guest&&myCourses().length)return '';
+ return `<div class="p-7 bg-white rounded-2xl border text-center">
+ <i class="fa-solid fa-graduation-cap text-3xl text-indigo-600 mb-3"></i>
+ <h2 class="text-lg font-bold">${authStatus.guest?'Sign in to join the board':'Add a verified course first'}</h2>
+ <p class="text-sm text-slate-600 my-3">${authStatus.guest?'Guests can preview student profiles. Sign in with Google to post or reply.':'Choose your course and occurrence under enrollment claims. Your post will be visible to verified classmates.'}</p>
+ <button class="${primary}" data-board-access>${authStatus.guest?'Sign in with Google':'Manage enrollment claims'}</button></div>`;
+}
+function wireGate(){
+ document.querySelectorAll('[data-board-access]').forEach(b=>b.onclick=()=>authStatus.guest?authenticate():manageCourses());
+}
+function postCard(p,preview=false){
+ const s=byId(p.studentId),own=p.studentId===currentUserId;
+ if(!s)return '';
+ const skills=p.kind==='team'?s.skillsHave:s.skillsNeed;
+ const status=requestBetween(currentUserId,s.id);
+ const controls=own?`<div class="flex gap-3 items-center">
+ <button data-edit-post="${p.version}" class="px-4 py-2 bg-indigo-50 rounded-lg text-sm font-semibold text-indigo-700">Edit request</button>
+ <button data-close-post="${p.version}" class="text-sm text-rose-700 px-2 py-2">Close request</button></div>`
+ :status&&status.status!=='declined'?actionButton(s):`<button class="${primary} w-full" data-reply-post="${p.version}"><i class="fa-solid fa-paper-plane mr-2"></i>Send team request</button>`;
+ return `<article class="flex flex-col min-w-0 bg-white p-5 rounded-2xl shadow-sm border ${own?'border-indigo-200':'border-slate-200'}">
+ <div class="flex items-center gap-2"><span class="rounded-lg bg-indigo-50 text-indigo-700 text-xs font-bold px-2 py-1">${esc(courseLabel(p))}</span>
+ <span class="text-xs text-slate-500 ml-auto">${preview?'Preview':esc(new Date(p.postedAt).toLocaleDateString('en-GB',{day:'numeric',month:'short'}))}</span></div>
+ <h3 class="mt-4 text-lg font-bold">${esc(postTitle(p))}</h3>
+ <p class="text-sm leading-6 whitespace-pre-wrap break-words text-slate-600 mt-1 mb-3">${esc(p.message)}</p>
+ ${skills.length?block(p.kind==='team'?'SKILLS I OFFER':'SKILLS NEEDED',pills(skills,'bg-slate-100 text-slate-600'),'mb-3'):''}
+ <div class="flex items-center gap-2 mt-auto pt-3 border-t text-sm font-semibold"><img src="${esc(s.photo||avatar)}" alt="" class="w-8 h-8 rounded-full object-cover">
+ ${own?'You · '+esc(s.name):`<button data-view="${s.id}" class="text-indigo-700 truncate">${esc(s.name)}</button>`}</div>
+ ${preview?'':`<div class="mt-4">${controls}</div>`}</article>`;
+}
+function renderBoard(){
+ const mine=posts.filter(p=>p.studentId===currentUserId),others=posts.filter(p=>p.studentId!==currentUserId);
+ $('#postCount').textContent=posts.length?'('+posts.length+')':'';
+ const section=(title,items)=>`<h2 class="font-semibold mb-3">${title} <span class="text-slate-500 text-sm">(${items.length})</span></h2>
+ <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">${items.map(p=>postCard(p)).join('')}</div>`;
+ $('#boardList').innerHTML=boardGate()||((mine.length?section('My requests',mine):'')+
+  (others.length?section('Classmates',others):`<div class="border border-dashed border-slate-300 p-8 text-center rounded-2xl text-slate-600">
+  <i class="fa-regular fa-comments text-3xl mb-3 text-indigo-500"></i><p>No open posts from classmates yet.</p>
+  ${mine.length?'':'<a class="inline-block mt-3 text-indigo-700 font-semibold" href="#post">Post the first request</a>'}</div>`));
+ wireGate();bindViews();
+ document.querySelectorAll('#boardList [data-open-notif]').forEach(b=>b.onclick=openNotifications);
+ document.querySelectorAll('[data-edit-post]').forEach(b=>b.onclick=()=>{location.hash='post';editVersion=b.dataset.editPost});
+ for(const attr of ['close','reply']){
+  document.querySelectorAll('[data-'+attr+'-post]').forEach(b=>b.onclick=()=>confirmPost(posts.find(p=>p.version===b.getAttribute('data-'+attr+'-post')),attr==='close'));
+ }
+}
+function confirmPost(post,closing){
+ if(!post)return;
+ const name=byId(post.studentId).name;
+ showModal(closing?'Close this request?':'Send a team request?',`<p class="text-sm text-slate-600">${esc(courseLabel(post))} · ${esc(postTitle(post))}</p>
+ <p class="my-4">${closing?'This removes your post from the board. Existing invitations stay in your history.':esc(name)+' will receive your invitation. Your contact sharing settings apply only after acceptance.'}</p>
+ <button id="confirmPost" class="${primary} w-full">${closing?'Close request':'Send team request'}</button>`);
+ const btn=$('#confirmPost');
+ btn.onclick=async()=>{
+  btn.disabled=true;
+  try{
+   await rpc(closing?'close_post':'reply_to_post',{version:post.version});
+   closeModal();toast(closing?'Request closed':'Invitation sent');
+   await refreshData();
+  }catch(e){btn.disabled=false;fail(e)}
+ };
+}
+
+let editVersion=null;
+function renderPostPage(){
+ const page=$('#postPage'),courses=myCourses(),gate=boardGate();
+ const editing=editVersion&&posts.find(p=>p.version===editVersion&&p.studentId===currentUserId);
+ editVersion=null;
+ const selected=editing||courses.find(c=>!myPost(c))||courses[0];
+ page.innerHTML=`<a href="#requests" class="text-sm text-indigo-700 font-medium"><i class="fa-solid fa-arrow-left mr-2"></i>Request board</a>
+ <h1 id="postHeading" class="text-2xl font-bold mt-4 mb-4">Post my request</h1>`;
+ if(gate){page.innerHTML+=gate;wireGate();return}
+ page.innerHTML+=`<div class="grid gap-6 lg:grid-cols-5 items-start">
+ <form id="postForm" class="bg-white rounded-2xl border shadow-sm p-5 sm:p-6 lg:col-span-3 space-y-5">
+ <label class="block font-semibold text-sm">Course and occurrence
+ <select id="postCourse" class="${INP}">${courses.map((c,i)=>opt(i,courseLabel(c)+(myPost(c)?' · Posted':''),sameClass(c,selected))).join('')}</select></label>
+ <fieldset><legend class="text-sm font-semibold mb-2">What do you need?</legend>
+ <div class="grid grid-cols-2 gap-2">
+ ${[['team','user','I need a team'],['members','user-group','I need teammates']].map(([k,icon,label])=>`<label class="cursor-pointer"><input class="sr-only peer" type="radio" name="kind" value="${k}" id="kind_${k}">
+ <span class="block border rounded-xl px-2 py-4 text-center text-sm font-medium peer-checked:border-indigo-600 peer-checked:bg-indigo-50 peer-checked:text-indigo-700 peer-focus-visible:ring-2"><i class="fa-solid fa-${icon} mr-1"></i>${label}</span></label>`).join('')}
+ </div></fieldset>
+ <label id="slotField" class="font-semibold text-sm">Teammates needed<select class="${INP}" id="postSlots">${Array.from({length:20},(_,i)=>opt(i+1,i+1)).join('')}</select></label>
+ <div><label class="block font-semibold text-sm" for="postMessage">Message</label>
+ <textarea class="${INP} resize-y" id="postMessage" rows="5" maxlength="400" required placeholder="Tell classmates what you can contribute, when you’re free, or what your team needs."></textarea>
+ <div class="flex justify-between gap-3 text-xs text-slate-500 mt-1"><span>Leave out contact details and links.</span><span id="charCount"></span></div></div>
+ <p class="text-sm text-rose-700 empty:hidden" role="alert" id="postError"></p>
+ <div class="flex items-center gap-4"><button id="postSubmit" class="${primary} flex-1">Post my request</button><a href="#students" class="text-sm text-slate-600 px-2">Cancel</a></div>
+ </form>
+ <aside class="lg:col-span-2"><h2 class="font-semibold mb-3">How classmates will see it</h2><div id="postPreview"></div>
+ <p class="mt-4 text-sm text-slate-600"><i class="fa-solid fa-lock text-indigo-600 mr-1"></i> Only verified classmates in this course and occurrence can see your post. Replies go to your notifications.</p>
+ <p class="mt-2 text-sm text-slate-500">Update skills in your profile. Close your post once your team is full.</p></aside></div>`;
+ const form=$('#postForm'),submit=$('#postSubmit'),message=$('#postMessage'),error=$('#postError');
+ let course,original;
+ function draft(){
+  const team=$('#kind_team').checked;
+  return {kind:team?'team':'members',slots:team?1:Number($('#postSlots').value),message:message.value.trim()};
+ }
+ function preview(){
+  const p=draft();
+  $('#slotField').hidden=p.kind==='team';
+  $('#charCount').textContent=message.value.length+'/400';
+  $('#postPreview').innerHTML=postCard({...course,...p,studentId:currentUserId,message:p.message||'Your message will appear here.'},true);
+ }
+ function loadCourse(){
+  course=courses[Number($('#postCourse').value)];original=myPost(course);
+  $('#kind_team').checked=original?.kind!=='members';$('#kind_members').checked=original?.kind==='members';
+  $('#postSlots').value=original?.slots||1;message.value=original?.message||'';error.textContent='';
+  $('#postHeading').textContent=original?'Edit my request':'Post my request';
+  submit.textContent=original?'Save changes':'Post my request';preview();
+ }
+ $('#postCourse').onchange=loadCourse;form.oninput=preview;loadCourse();
+ form.onsubmit=async e=>{
+  e.preventDefault();if(submit.disabled)return;
+  const p=draft();
+  if(!p.message){error.textContent='Write a message for your classmates.';message.focus();return}
+  submit.disabled=true;error.textContent='';
+  try{
+   await rpc('publish_post',{offering:course.offeringId,occurrence:course.occurrence,...p,expected:original?.version||null});
+   toast(original?'Request updated':'Request posted');
+   location.hash='requests';
+  }catch(e){error.textContent=e.message;submit.disabled=false}
+ };
 }
 function openSendModal(id){
  const t=byId(id);if(!t)return;
@@ -576,7 +753,10 @@ try{
  client.auth.onAuthStateChange((event,s)=>{setTimeout(()=>applySession(s),0)});
 }catch(e){loginScreen(e.message)}
 setInterval(async()=>{if(session&&!document.hidden){try{
- const [r,n]=await Promise.all([rpc('request_history'),rpc('my_notifications')]);teamRequests=r;notifications=n;if(me())renderGrid();
+ if(location.hash==='#requests'){await refreshData();return}
+ const owner=currentUserId;
+ const [r,n]=await Promise.all([rpc('request_history'),rpc('my_notifications')]);if(owner!==currentUserId)return;
+ teamRequests=r;notifications=n;if(me())renderGrid();
  }catch(e){fail(e)}}},30000);
 
 </script>

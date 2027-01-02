@@ -49,6 +49,26 @@ test('cancelled OAuth gives retry instructions without leaking parameters',async
  assert.doesNotMatch(a.elements.get('#modalBody').innerHTML,/private/);
 });
 
+test('board shows owner controls only on my post and escapes student text',()=>{
+ const a=app();
+ assert.match(html,/Post my request/);
+ a.run(`currentUserId='a';students=['a','b'].map(id=>({id,name:id,skillsHave:[],skillsNeed:[],courses:[{verified:true}]}));
+ posts=students.map(s=>({studentId:s.id,version:s.id,kind:'team',message:'<tag>',courseCode:'WIA2006',occurrence:'01'}));
+ renderBoard()`);
+ const board=a.elements.get('#boardList').innerHTML;
+ assert.match(board,/data-edit-post="a"/);
+ assert.doesNotMatch(board,/data-edit-post="b"|data-reply-post="a"|<tag>/);
+ assert.match(board,/data-reply-post="b"/);
+ assert.match(board,/&lt;tag&gt;/);
+});
+test('post page directs unverified students to enrollment and guests to Google',()=>{
+ const a=app();
+ assert.match(html,/id="postPage"/);
+ a.run("currentUserId='a';students=[{id:'a',courses:[{verified:false}]}];renderPostPage()");
+ assert.match(a.elements.get('#postPage').innerHTML,/Manage enrollment/);
+ a.run("authStatus.guest=true;renderPostPage()");
+ assert.match(a.elements.get('#postPage').innerHTML,/Google/);
+});
 test('guest previews cannot send requests',()=>{
  const a=app();
  a.run('authStatus={guest:true}');
